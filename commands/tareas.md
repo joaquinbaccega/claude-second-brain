@@ -16,7 +16,7 @@ Reading the code twice is waste. Avoid it.
 - **Vault.** Resolve it like /brain-save: read the config (`$CSB_CONFIG`, default `~/.claude-second-brain/config`; strip any `\r`). `MAP_FILE` has one `ProjectFolderName|VaultName` per line; the vault is the entry whose project folder name equals a segment of the current working directory (the deepest such segment wins). It lives in `$VAULTS_DIR/<vault>`. If the config is missing or nothing matches, ask which vault to use.
 - **Tasks.** `<vault>/Tareas/T-NNN <título corto>.md`, one note per task. The notes are the source of truth.
   - No `:` in names, because Obsidian forbids it. Use a comma.
-- **Board.** `<vault>/Tareas/Tablero.md` is a derived view. Rebuild it from the notes after every change, and never edit it by hand.
+- **Board.** `<vault>/Tareas/Tablero.md` is a derived view. Rebuild it from the notes after every change (script and format in «Board» and «Board format»), and never edit it by hand.
 - **Groups.** When `<vault>/Tareas/Grupos.md` exists, every task belongs to one group of its table, and each group has a priority (1 is the most important, `cerrado` when all its tasks are done). Its «Regla» section is binding:
   - a new task joins the group it fits; if none fits, add a group to the table with a priority and tell the owner where it went;
   - a new task in a `cerrado` group gives that group a priority again;
@@ -113,7 +113,7 @@ The planner splits large work into tasks: spec, then plan, then parallel impleme
 
 **Run id.** At the start, compute once `echo "$(date +%Y%m%dT%H%M%S)-$RANDOM-despacho"` and keep that literal value as RUN for the whole run (shell variables don't survive between calls). Every lock this run claims has `sesion=RUN`, and every note it takes gets `sesion: RUN`.
 
-**Board.** Rebuild it by hand per «Board format».
+**Board.** Rebuild it with `python3 ~/.claude/second-brain/scripts/tablero.py "<vault dir>"` (`python` on Windows, where `python3` can be a store stub) when that script exists; otherwise rebuild by hand per «Board format». Without a `Tareas/Grupos.md` table, the script lists every open task under «Sin grupo».
 
 1. **Wait for merges.** If `$L/mergear.lock` exists, a merge is running and `main` is moving. Tell the owner and stop; run again when it ends.
 2. **Find the free tasks.** Read every note in `Tareas/`, frontmatter only. A task is free with the rule in `tomar` step 2. Report separately:

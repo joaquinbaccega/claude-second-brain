@@ -144,5 +144,23 @@ rm -f "$CSB_CONFIG"
 out="$(CLAUDE_PROJECT_DIR="$TMP/proyectos/cafe" bash "$HOOKS/brain-context"; bash "$HOOKS/brain-sync" end)"
 [ -z "$out" ] || fail "missing config not silent"
 
+# 9. scripts/tablero.py builds the grouped board from two tasks and a Grupos.md.
+PY=""
+for c in python3 python; do "$c" -c 'import sys' >/dev/null 2>&1 && { PY="$c"; break; }; done
+if [ -z "$PY" ]; then
+  echo "SKIP: tablero.py (python not found)"
+else
+  BV="$TMP/boardvault"
+  mkdir -p "$BV/Tareas"
+  printf '| Prioridad | Grupo | Qué abarca |\n|---|---|---|\n| 1 | Núcleo | x |\n' > "$BV/Tareas/Grupos.md"
+  printf -- '---\nid: T-001\ngrupo: Núcleo\nestado: pendiente\ndepende_de: []\ncamino: directo\npreparada: true\n---\n# T-001 Uno\n' > "$BV/Tareas/T-001 Uno.md"
+  printf -- '---\nid: T-002\ngrupo: Núcleo\nestado: pendiente\ndepende_de: [T-001]\ncamino: directo\npreparada: true\n---\n# T-002 Dos\n' > "$BV/Tareas/T-002 Dos.md"
+  "$PY" "$HOOKS/../scripts/tablero.py" "$BV" || fail "tablero: script error"
+  B="$BV/Tareas/Tablero.md"
+  grep -q '^## 1\. Núcleo' "$B" || fail "tablero: group section"
+  grep -q '\[\[T-001 Uno\]\].*| libre |' "$B" || fail "tablero: T-001 row"
+  grep -q '\[\[T-002 Dos\]\].*| bloqueada |' "$B" || fail "tablero: T-002 row"
+fi
+
 echo PASS
 exit 0
