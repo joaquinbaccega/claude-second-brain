@@ -162,5 +162,62 @@ else
   grep -q '\[\[T-002 Dos\]\].*| bloqueada |' "$B" || fail "tablero: T-002 row"
 fi
 
+# 10. install.sh: links, config, example map, prompts and --force, SYNC checks (own HOME, no real settings).
+ROOT="$(cd "$HOOKS/.." && pwd)"
+IH="$TMP/inst-home"
+IV="$TMP/My Vaults"
+mkdir -p "$IH" "$IV/Demo Vault"
+printf '# Hub\ninstalled-hub-line\n' > "$IV/Demo Vault/Inicio.md"
+inst() { ( unset CSB_CONFIG; HOME="$IH" bash "$ROOT/install.sh" "$@" ) </dev/null; }
+ICFG="$IH/.claude-second-brain/config"
+cfg_get() { ( . "$ICFG"; eval "printf '%s' \"\$$1\"" ); }
+IV_ABS="$(cd "$IV" && pwd)"
+REPO_ABS="$(cd "$REPO" && pwd)"
+
+out="$(inst --vaults "$IV" 2>&1)" || fail "install: exit status ($out)"
+for f in commands/tareas.md commands/brain-save.md commands/brain-load.md hooks/brain-context hooks/brain-sync \
+         second-brain/scripts/tablero.py second-brain/templates/Tarea.md second-brain/templates/Decision.md; do
+  [ -e "$IH/.claude/$f" ] || fail "install: missing ~/.claude/$f"
+done
+[ -f "$ICFG" ] || fail "install: no config"
+[ "$(cfg_get VAULTS_DIR)" = "$IV_ABS" ] || fail "install: VAULTS_DIR ($(cfg_get VAULTS_DIR))"
+[ "$(cfg_get MAP_FILE)" = "$IV_ABS/brains.conf" ] || fail "install: MAP_FILE"
+[ "$(cfg_get SYNC)" = "off" ] || fail "install: SYNC default"
+[ "$(cfg_get NOTES_LANG)" = "es" ] || fail "install: NOTES_LANG"
+[ -f "$IV/brains.conf" ] && [[ "$(cat "$IV/brains.conf")" == *"#"* ]] || fail "install: example map"
+[[ "$out" == *"brain-context"* && "$out" == *"brain-sync end"* ]] || fail "install: snippet not printed"
+[ -e "$IH/.claude/settings.json" ] && fail "install: touched settings.json"
+
+# The installed hook works through the installed config.
+printf 'demo|Demo Vault\n' >> "$IV/brains.conf"
+out="$(unset CSB_CONFIG; HOME="$IH" CLAUDE_PROJECT_DIR="$TMP/p/demo" bash "$IH/.claude/hooks/brain-context")"
+[[ "$out" == *"installed-hub-line"* ]] || fail "install: installed hook does not find the vault"
+
+# An existing config or command is kept without --force, replaced with it.
+echo "# mine" >> "$ICFG"
+inst --vaults "$IV" >/dev/null 2>&1 || fail "install: rerun status"
+[[ "$(cat "$ICFG")" == *"# mine"* ]] || fail "install: config overwritten without --force"
+rm -f "$IH/.claude/commands/tareas.md"
+echo "my own tareas" > "$IH/.claude/commands/tareas.md"
+inst --vaults "$IV" >/dev/null 2>&1 || fail "install: rerun with own command"
+[ "$(cat "$IH/.claude/commands/tareas.md")" = "my own tareas" ] || fail "install: command overwritten without --force"
+inst --vaults "$IV" --force >/dev/null 2>&1 || fail "install: --force status"
+[[ "$(cat "$ICFG")" == *"# mine"* ]] && fail "install: --force kept the old config"
+[[ "$(cat "$IH/.claude/commands/tareas.md")" == *"Shared task board"* ]] || fail "install: --force kept the old command"
+
+# A relative --vaults is stored as an absolute path.
+( cd "$TMP" && inst --vaults "My Vaults" --force >/dev/null 2>&1 ) || fail "install: relative status"
+[ "$(cfg_get VAULTS_DIR)" = "$IV_ABS" ] || fail "install: relative VAULTS_DIR"
+
+# --sync git: SYNC_REPO is the repo root; without a repo or a remote it errors and keeps the config.
+inst --vaults "$VAULTS" --sync git --force >/dev/null 2>&1 || fail "install: sync git status"
+[ "$(cfg_get SYNC)" = "git" ] || fail "install: SYNC git"
+[ "$(cd "$(cfg_get SYNC_REPO)" && pwd)" = "$REPO_ABS" ] || fail "install: SYNC_REPO ($(cfg_get SYNC_REPO))"
+inst --vaults "$IV" --sync git --force >/dev/null 2>&1 && fail "install: sync git outside a repo succeeded"
+mkdir -p "$TMP/norem" && git init -q "$TMP/norem"
+inst --vaults "$TMP/norem" --sync git --force >/dev/null 2>&1 && fail "install: sync git without remote succeeded"
+[ "$(cfg_get VAULTS_DIR)" = "$(cd "$VAULTS" && pwd)" ] || fail "install: failed run changed the config"
+inst --sync git >/dev/null 2>&1 && fail "install: missing --vaults succeeded"
+
 echo PASS
 exit 0

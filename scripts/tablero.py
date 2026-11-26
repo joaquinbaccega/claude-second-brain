@@ -17,7 +17,7 @@ tdir = os.path.join(vault, "Tareas")
 
 
 def fm(path):
-    s = open(path, encoding="utf-8").read().replace("\r\n", "\n")
+    s = open(path, encoding="utf-8-sig").read().replace("\r\n", "\n")
     m = re.match(r"---\n(.*?)\n---", s, re.S)
     d = {}
     for line in (m.group(1) if m else "").splitlines():
@@ -40,7 +40,7 @@ for p in glob.glob(os.path.join(tdir, "T-* *.md")):
 groups = []  # (priority, name)
 gfile = os.path.join(tdir, "Grupos.md")
 if os.path.exists(gfile):
-    for line in open(gfile, encoding="utf-8"):
+    for line in open(gfile, encoding="utf-8-sig"):
         m = re.match(r"\|\s*([0-9]+|cerrado)\s*\|\s*([^|]+?)\s*\|", line)
         if m:
             groups.append((m.group(1), m.group(2)))

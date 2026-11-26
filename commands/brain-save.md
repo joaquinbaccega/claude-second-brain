@@ -2,13 +2,13 @@
 description: Save a decision, learning or gotcha from this session to the project's second brain
 argument-hint: "[what to save — optional]"
 ---
-Resolve the vault from the config file (`$CSB_CONFIG`, default `~/.claude-second-brain/config`; strip any `\r` when reading it). `VAULTS_DIR` is the folder holding the vaults and `MAP_FILE` is a file with one `ProjectFolderName|VaultName` per line (`#` starts a comment). The vault is the entry whose project folder name equals a segment of the current working directory (the deepest such segment wins). The vault lives in `$VAULTS_DIR/<vault>`. If the config is missing or nothing matches, ask which vault to use.
+Resolve the vault from the config file (`$CSB_CONFIG`, default `~/.claude-second-brain/config`; strip any `\r` when reading it). `VAULTS_DIR` is the folder holding the vaults and `MAP_FILE` is a file with one `ProjectFolderName|VaultName` per line (`#` starts a comment). The vault is the entry whose project folder name equals a segment of the current working directory (the deepest such segment wins). The vault lives in `$VAULTS_DIR/<vault>`. Config values may contain ~ or $HOME: expand them. If the config is missing or nothing matches, ask which vault to use.
 
 Notes are written in the language set by `NOTES_LANG` in that config (default `es`: Spanish). Folder names, field names and state values below stay as written.
 
 What to save: `$ARGUMENTS`. If empty, pick the durable items from this conversation: decisions made, root causes of bugs, non-obvious gotchas, preferences. Skip anything already in the code or git history, and anything only relevant to this session.
 
-Vault layout: `Inicio.md` (hub: what it is, stack, production, decisions list, pending), `Decisiones/`, `Recursos/`, `Inbox/`, `_plantillas/`. If `_plantillas/` is missing, copy it from the `templates/` folder of the claude-second-brain repo.
+Vault layout: `Inicio.md` (hub: what it is, stack, production, decisions list, pending), `Decisiones/`, `Recursos/`, `Inbox/`, `_plantillas/`. If `_plantillas/` is missing, copy it from `~/.claude/second-brain/templates/`.
 
 For each item:
 1. Search the vault (`rg -il`) for a note that already covers it. Update it instead of duplicating.

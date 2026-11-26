@@ -13,7 +13,7 @@ Reading the code twice is waste. Avoid it.
 
 ## Where things live
 
-- **Vault.** Resolve it like /brain-save: read the config (`$CSB_CONFIG`, default `~/.claude-second-brain/config`; strip any `\r`). `MAP_FILE` has one `ProjectFolderName|VaultName` per line; the vault is the entry whose project folder name equals a segment of the current working directory (the deepest such segment wins). It lives in `$VAULTS_DIR/<vault>`. If the config is missing or nothing matches, ask which vault to use.
+- **Vault.** Resolve it like /brain-save: read the config (`$CSB_CONFIG`, default `~/.claude-second-brain/config`; strip any `\r`). `MAP_FILE` has one `ProjectFolderName|VaultName` per line; the vault is the entry whose project folder name equals a segment of the current working directory (the deepest such segment wins). It lives in `$VAULTS_DIR/<vault>`. Config values may contain ~ or $HOME: expand them. If the config is missing or nothing matches, ask which vault to use.
 - **Tasks.** `<vault>/Tareas/T-NNN <título corto>.md`, one note per task. The notes are the source of truth.
   - No `:` in names, because Obsidian forbids it. Use a comma.
 - **Board.** `<vault>/Tareas/Tablero.md` is a derived view. Rebuild it from the notes after every change (script and format in «Board» and «Board format»), and never edit it by hand.
@@ -22,7 +22,7 @@ Reading the code twice is waste. Avoid it.
   - a new task in a `cerrado` group gives that group a priority again;
   - only the owner reorders existing priorities.
   - "By priority" below means: group priority first, then id.
-- **Template.** `<vault>/_plantillas/Tarea.md` (copy it from the `templates/` folder of the claude-second-brain repo if the vault lacks it).
+- **Template.** `<vault>/_plantillas/Tarea.md` (copy it from `~/.claude/second-brain/templates/` if the vault lacks it).
 - **Plans and specs** that a task produces go where the project keeps them, e.g. `docs/specs/` and `docs/plans/`. A taker writes them inside its worktree and commits them on the task branch, so the main checkout stays clean. Link them from the task.
 - **Locks.** They live outside the synced repo: `~/.claude/state/tareas/<vault>/`. `mkdir` is the atomic claim. Locks are per machine, so never dispatch tasks for the same vault on two machines at once.
   - To release a lock, use guarded expansions: `rm -f "${L:?}/${ID:?}.lock/owner"; rmdir "${L:?}/${ID:?}.lock"`. The safety check refuses an unguarded `rm "$L/…"`.
