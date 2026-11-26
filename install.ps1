@@ -6,12 +6,13 @@ Links commands/* and hooks/* into ~\.claude, scripts/ and templates/ into ~\.cla
 writes ~\.claude-second-brain\config, creates an example map file, and prints the hooks snippet to
 paste into ~\.claude\settings.json. It never edits settings.json.
 Anything that already exists is kept unless you answer y to the prompt or pass -Force.
-If symlinks are not permitted (Developer Mode off, not elevated) it copies instead; re-run after pulling.
+Windows PowerShell 5.1 creates symlinks only when elevated (run as administrator), so a normal run copies
+instead and says so; re-run after pulling to refresh the copies.
 .EXAMPLE
 .\install.ps1 -Vaults D:\vaults -Sync git
 #>
 param(
-  [Parameter(Mandatory = $true)][string]$Vaults,
+  [string]$Vaults,
   [ValidateSet('git', 'off')][string]$Sync = 'off',
   [switch]$Force
 )
@@ -25,24 +26,36 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Fail($msg) { [Console]::Error.WriteLine("error: $msg"); exit 1 }
 
+$Sync = $Sync.ToLower()  # the hooks compare against the exact string git
+if (-not $Vaults) { Fail '-Vaults is required: install.ps1 -Vaults <dir> [-Sync git|off] [-Force]' }
 if (-not (Test-Path -LiteralPath $Vaults -PathType Container)) {
   Fail "$Vaults is not a folder: create it first (it holds one folder per vault)"
 }
-$VaultsAbs = (Resolve-Path -LiteralPath $Vaults).ProviderPath.TrimEnd('\', '/') -replace '\\', '/'
+$VaultsAbs = (Resolve-Path -LiteralPath $Vaults).ProviderPath -replace '\\', '/'
+if ($VaultsAbs -notmatch '^([A-Za-z]:)?/$') { $VaultsAbs = $VaultsAbs.TrimEnd('/') }  # keep the separator of a drive root
 
 # Check everything before writing anything.
 $SyncRepo = ''
 if ($Sync -eq 'git') {
-  $SyncRepo = (& git -C $VaultsAbs rev-parse --show-toplevel 2>$null | Select-Object -First 1)
-  if ($LASTEXITCODE -ne 0 -or -not $SyncRepo) {
+  # git prints UTF-8; read it as such so an accented path is not garbled by the OEM code page.
+  $oldEnc = [Console]::OutputEncoding
+  try { [Console]::OutputEncoding = $Utf8 } catch { }
+  $top = & git -C $VaultsAbs rev-parse --show-toplevel 2>$null
+  $topStatus = $LASTEXITCODE
+  $remotes = $null
+  if ($topStatus -eq 0) {
+    $SyncRepo = [string]@($top)[0]
+    $remotes = & git -C $SyncRepo remote 2>$null
+  }
+  try { [Console]::OutputEncoding = $oldEnc } catch { }
+  if ($topStatus -ne 0 -or -not $SyncRepo) {
     Fail "-Sync git needs $VaultsAbs inside a git repository (git init, then add a remote), or use -Sync off"
   }
-  $remotes = & git -C $SyncRepo remote 2>$null
   if (-not $remotes) {
     Fail "the git repository at $SyncRepo has no remote: add one (git remote add origin <url>), or use -Sync off"
   }
 }
-$Map = "$VaultsAbs/brains.conf"
+$Map = $VaultsAbs.TrimEnd('/') + '/brains.conf'
 
 function Confirm-Replace($question) {
   if ($Force) { return $true }
@@ -52,7 +65,12 @@ function Confirm-Replace($question) {
   } catch { return $false }
 }
 
-function Get-Entry($path) { Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+function Get-Entry($path) {  # Get-Item can miss a dangling symlink; listing the parent shows it
+  $parent = Split-Path -Parent $path
+  if (-not (Test-Path -LiteralPath $parent -PathType Container)) { return $null }
+  $leaf = Split-Path -Leaf $path
+  Get-ChildItem -LiteralPath $parent -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $leaf } | Select-Object -First 1
+}
 
 function Test-Same($src, $dst) {  # a copy whose content equals the source
   $s = Get-Item -LiteralPath $src
