@@ -26,7 +26,7 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Fail($msg) { [Console]::Error.WriteLine("error: $msg"); exit 1 }
 
-$Sync = $Sync.ToLower()  # the hooks compare against the exact string git
+$Sync = $Sync.ToLowerInvariant()  # the hooks compare against the exact string git
 if (-not $Vaults) { Fail '-Vaults is required: install.ps1 -Vaults <dir> [-Sync git|off] [-Force]' }
 if (-not (Test-Path -LiteralPath $Vaults -PathType Container)) {
   Fail "$Vaults is not a folder: create it first (it holds one folder per vault)"
