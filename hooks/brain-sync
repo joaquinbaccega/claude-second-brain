@@ -8,8 +8,12 @@ CONFIG="${CSB_CONFIG:-$HOME/.claude-second-brain/config}"
 eval "$(tr -d '\r' < "$CONFIG")"  # tolerate a config saved with CRLF
 [ "$SYNC" = "git" ] || exit 0
 REPO="${SYNC_REPO:-$VAULTS_DIR}"
-[ -n "$REPO" ] && [ -n "$VAULTS_DIR" ] && [ -d "$REPO/.git" ] || exit 0
-GD="$REPO/.git"
+[ -n "$REPO" ] && [ -d "$VAULTS_DIR" ] || exit 0
+# rev-parse also handles a worktree or submodule, where .git is a file
+GD="$(cd "$REPO" 2>/dev/null && cd "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd)"
+[ -n "$GD" ] || exit 0
+# VAULTS_DIR relative to the repo root ("" when the vaults are the whole repo)
+VREL="$(cd "$VAULTS_DIR" && git rev-parse --show-prefix 2>/dev/null)"
 MARK="$GD/.sync-failed"
 WARN="second-brain sync failed: resolve $REPO by hand (git status), then delete $MARK (a clean sync also clears it)."
 # A hook has no one to answer a password, passphrase or editor prompt.
@@ -39,11 +43,16 @@ case "$1" in
   end)
     busy && exit 0
     g add -A -- "$VAULTS_DIR"  # only the vaults, never the rest of the repo
-    if ! g diff --cached --quiet; then
-      g commit -q -m "chore(sync): $(hostname) $(date '+%Y-%m-%d %H:%M')" >/dev/null 2>&1 || { touch "$MARK"; exit 0; }
+    if ! g diff --cached --quiet -- "$VAULTS_DIR"; then
+      # the pathspec keeps anything staged by hand outside the vaults out of this commit
+      g commit -q -m "chore(sync): $(hostname) $(date '+%Y-%m-%d %H:%M')" -- "$VAULTS_DIR" >/dev/null 2>&1 || { touch "$MARK"; exit 0; }
     fi
-    # --autostash: changes outside VAULTS_DIR stay uncommitted and must not block the rebase
-    if ! g pull --rebase --autostash -q >/dev/null 2>&1; then
+    # Tracked changes outside the vaults would block or be mangled by the rebase: leave them to the user.
+    if [ -n "$VREL" ] && [ -n "$(g status --porcelain --untracked-files=no -- ":(top)" ":(top,exclude)$VREL")" ]; then
+      touch "$MARK"
+      exit 0
+    fi
+    if ! g pull --rebase -q >/dev/null 2>&1; then
       # busy() ruled out older rebases, so any rebase in progress is the one this run started
       if [ -d "$GD/rebase-merge" ] || [ -d "$GD/rebase-apply" ]; then g rebase --abort >/dev/null 2>&1; fi
       touch "$MARK"

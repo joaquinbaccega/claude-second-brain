@@ -55,22 +55,54 @@ out="$(CLAUDE_PROJECT_DIR="$TMP/proyectos/cafe/sub" bash "$HOOKS/brain-context")
 [[ "$out" == *"hub-line-one"* ]] || fail "context hub content"
 
 # 2. SYNC=git: an edited hub reaches the remote, no failure marker.
+#    An untracked file outside VAULTS_DIR neither blocks the sync nor enters the commit.
 before=$(remote_count)
 echo "edit-1" >> "$VAULTS/$VAULT/Inicio.md"
 echo "edit-1" >> "$VAULTS/$VAULT/Recursos/Bitácora.md"
-# 3. A change outside VAULTS_DIR (tracked and untracked) must stay out of the commit.
-echo "changed" >> "$REPO/outside.txt"
 echo "stray" > "$REPO/stray.txt"
 bash "$HOOKS/brain-sync" end
 [ "$(remote_count)" -eq $((before + 1)) ] || fail "git sync commit"
 [ -f "$MARK" ] && fail "git sync marker"
 files="$(git --git-dir="$REMOTE" show --name-only --format= main)"
 [[ "$files" == *"Inicio.md"* ]] || fail "git sync hub in commit"
-[[ "$files" == *"outside.txt"* || "$files" == *"stray.txt"* ]] && fail "outside file in commit"
-git -C "$REPO" checkout -q -- outside.txt
+[[ "$files" == *"stray.txt"* ]] && fail "untracked outside file in commit"
 rm -f "$REPO/stray.txt"
 
-# 4. SYNC=off: no commit, no marker.
+# Clear a marker and push what a blocked run left committed locally.
+recover() {
+  rm -f "$MARK"
+  bash "$HOOKS/brain-sync" end
+  [ -f "$MARK" ] && fail "$1: recovery marker"
+  [ "$(git -C "$REPO" rev-parse HEAD)" = "$(git --git-dir="$REMOTE" rev-parse main)" ] || fail "$1: recovery push"
+}
+
+# 3. A modified tracked file outside VAULTS_DIR: no pull or push, marker set, the file is untouched.
+before=$(remote_count)
+echo "edit-2" >> "$VAULTS/$VAULT/Inicio.md"
+echo "changed" >> "$REPO/outside.txt"
+outside_before="$(cat "$REPO/outside.txt")"
+bash "$HOOKS/brain-sync" end
+[ "$(remote_count)" -eq "$before" ] || fail "dirty outside pushed"
+[ -f "$MARK" ] || fail "dirty outside marker"
+[ "$(cat "$REPO/outside.txt")" = "$outside_before" ] || fail "dirty outside content changed"
+[[ "$(git -C "$REPO" show --name-only --format= HEAD)" == *"outside.txt"* ]] && fail "dirty outside in commit"
+git -C "$REPO" checkout -q -- outside.txt
+recover "dirty outside"
+
+# 4. A file staged by hand outside VAULTS_DIR never enters the sync commit.
+echo "edit-3" >> "$VAULTS/$VAULT/Inicio.md"
+echo "staged" > "$REPO/staged.txt"
+git -C "$REPO" add staged.txt
+bash "$HOOKS/brain-sync" end
+files="$(git -C "$REPO" show --name-only --format= HEAD)"
+[[ "$files" == *"Inicio.md"* ]] || fail "pre-staged: hub not committed"
+[[ "$files" == *"staged.txt"* ]] && fail "pre-staged outside file in commit"
+git -C "$REPO" diff --cached --quiet -- staged.txt && fail "pre-staged file lost from index"
+git -C "$REPO" rm -q --cached staged.txt
+rm -f "$REPO/staged.txt"
+recover "pre-staged"
+
+# 5. SYNC=off: no commit, no marker.
 write_config off
 head_before="$(git -C "$REPO" rev-parse HEAD)"
 before=$(remote_count)
@@ -79,9 +111,25 @@ bash "$HOOKS/brain-sync" end
 [ "$(remote_count)" -eq "$before" ] || fail "sync off pushed"
 [ "$(git -C "$REPO" rev-parse HEAD)" = "$head_before" ] || fail "sync off committed"
 [ -f "$MARK" ] && fail "sync off marker"
-
-# 5. Two concurrent `end` runs leave exactly one commit.
 write_config git
+
+# 6. Lock: a fresh lock makes `end` a no-op; a stale one (over 120 s) is taken over.
+LOCK="$REPO/.git/brain-sync.lock"
+before=$(remote_count)
+head_before="$(git -C "$REPO" rev-parse HEAD)"
+fresh=$(date +%s)
+echo "$fresh" > "$LOCK"
+bash "$HOOKS/brain-sync" end
+[ "$(git -C "$REPO" rev-parse HEAD)" = "$head_before" ] || fail "fresh lock: committed"
+[ "$(remote_count)" -eq "$before" ] || fail "fresh lock: pushed"
+[ "$(cat "$LOCK" 2>/dev/null)" = "$fresh" ] || fail "fresh lock: lock changed"
+echo $((fresh - 200)) > "$LOCK"
+bash "$HOOKS/brain-sync" end
+[ "$(remote_count)" -eq $((before + 1)) ] || fail "stale lock: commit count"
+[ -f "$LOCK" ] && fail "stale lock: lock left behind"
+[ -f "$MARK" ] && fail "stale lock: marker"
+
+# 7. Two concurrent `end` runs leave exactly one commit.
 before=$(remote_count)
 echo "edit-par" >> "$VAULTS/$VAULT/Inicio.md"
 bash "$HOOKS/brain-sync" end & p1=$!
@@ -89,9 +137,9 @@ bash "$HOOKS/brain-sync" end & p2=$!
 wait "$p1" "$p2"
 [ "$(remote_count)" -eq $((before + 1)) ] || fail "parallel end commits ($(( $(remote_count) - before )))"
 [ -f "$MARK" ] && fail "parallel end marker"
-[ -f "$REPO/.git/brain-sync.lock" ] && fail "parallel end lock left behind"
+[ -f "$LOCK" ] && fail "parallel end lock left behind"
 
-# 6. Missing config: silent no-op.
+# 8. Missing config: silent no-op.
 rm -f "$CSB_CONFIG"
 out="$(CLAUDE_PROJECT_DIR="$TMP/proyectos/cafe" bash "$HOOKS/brain-context"; bash "$HOOKS/brain-sync" end)"
 [ -z "$out" ] || fail "missing config not silent"
