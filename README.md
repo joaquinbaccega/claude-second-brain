@@ -28,7 +28,7 @@ En `example-vault/` hay un vault completo y ficticio para ver el formato.
 
 Un hook de `SessionStart` busca en qué proyecto está la sesión y le inyecta a Claude el hub (`Inicio.md`) de su vault. La búsqueda compara el nombre de las carpetas del directorio de trabajo con el archivo `brains.conf` (una línea `CarpetaDelProyecto|NombreDelVault`); gana la carpeta más profunda que coincida. Si ningún proyecto coincide, no hace nada.
 
-Del hub se inyectan hasta 8000 bytes; si lo supera, avisa. Si el vault tiene un `Tareas/Tablero.md`, también inyecta las próximas tareas libres, por prioridad de grupo.
+Del hub se inyectan hasta 8000 bytes; si lo supera, avisa. Si el vault tiene un `Tareas/Tablero.md`, también inyecta las tareas no bloqueadas, por prioridad de grupo.
 
 ### Durante el trabajo: `/brain-load` y `/brain-save`
 
@@ -81,7 +81,7 @@ El instalador enlaza los comandos y los hooks en `~/.claude`, escribe la configu
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Vaults <dir> [-Sync git]
 ```
 
-Sin modo desarrollador (o sin ejecutar como administrador) Windows no permite crear enlaces simbólicos, y el instalador copia los archivos. En ese caso hay que volver a ejecutarlo después de cada `git pull`.
+En Windows PowerShell 5.1 los enlaces simbólicos solo se crean desde una consola elevada (ejecutada como administrador); en una consola normal el instalador copia los archivos y lo avisa. Una copia no se actualiza sola: hay que volver a ejecutar el instalador después de cada `git pull`.
 
 ### macOS y Linux
 
@@ -101,6 +101,12 @@ Con `--sync git`, `<dir>` tiene que estar dentro de un repositorio git que tenga
 ./install.sh --vaults example-vault
 ```
 
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Vaults example-vault
+```
+
+Atención: el instalador reescribe `~/.claude-second-brain/config` para que apunte a `example-vault` (si ya existe una configuración, pregunta antes de sobrescribirla). Al terminar la prueba, volvé a ejecutar el instalador con tu carpeta de vaults.
+
 Luego abrí Claude Code en una carpeta llamada `taller-bicis`: `example-vault/brains.conf` ya relaciona ese nombre con el vault `Taller de Bicis`.
 
 ## Configuración
@@ -117,8 +123,8 @@ Luego abrí Claude Code en una carpeta llamada `taller-bicis`: `example-vault/br
 
 Puntos a tener en cuenta:
 
-- Los hooks leen el archivo de configuración como código de shell (`eval`). Poné solo valores en los que confíes. `~` y `$HOME` se expanden.
-- `VAULTS_DIR` tiene que ser una ruta absoluta.
+- Los hooks leen el archivo de configuración como código de shell (`eval`). Poné solo valores en los que confíes. Las comillas importan: `"$HOME/vaults"` funciona, pero `"~/vaults"` entre comillas no se expande y los hooks no encuentran el vault.
+- `VAULTS_DIR` tiene que ser una ruta absoluta (el instalador ya la escribe así).
 - Con `SYNC=git`, los cambios en archivos ya versionados fuera de los vaults, dentro de `SYNC_REPO`, bloquean la sincronización hasta que se resuelvan: queda la marca `.sync-failed` y la próxima sesión lo avisa.
 - Los nombres de vault pueden tener tildes y espacios, y `brains.conf` puede estar guardado con CRLF.
 
@@ -132,7 +138,7 @@ Arma repositorios y un `HOME` temporales, y no toca la configuración real. Impr
 
 ## Créditos
 
-Está hecho para Claude Code (Anthropic) y Obsidian. `/tareas` usa, si están instaladas, las habilidades del plugin superpowers (`writing-plans`, `brainstorming`, `executing-plans`, `requesting-code-review`, entre otras); sin el plugin, hace el paso equivalente a mano.
+Está hecho para Claude Code (Anthropic) y Obsidian. `/tareas` usa, si están instaladas, las habilidades del plugin [superpowers](https://github.com/obra/superpowers) (`writing-plans`, `brainstorming`, `executing-plans`, `requesting-code-review`, entre otras); sin el plugin, hace el paso equivalente a mano.
 
 ## Licencia
 

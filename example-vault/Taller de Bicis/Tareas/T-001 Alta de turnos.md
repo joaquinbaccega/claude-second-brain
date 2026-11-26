@@ -37,7 +37,7 @@ Que el mostrador pueda reservar un turno para un cliente en un mecánico y un ho
 - Comandos: `npm test`, `npm run test:e2e`.
 
 **Cuidado**
-- No editar migraciones aplicadas: agregar la `0008`.
+- No editar migraciones aplicadas: si hace falta tocar la base, agregar una migración nueva.
 
 ## Terminada cuando
 - Se puede reservar un turno desde el mostrador y queda en la agenda.
