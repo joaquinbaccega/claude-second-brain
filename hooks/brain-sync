@@ -1,0 +1,57 @@
+#!/bin/bash
+# Session hook: keep the vaults in sync between machines through git.
+# `start` pulls, `end` commits the vaults and pushes. Never blocks a session: always exits 0.
+# Settings come from $CSB_CONFIG (default ~/.claude-second-brain/config):
+#   VAULTS_DIR (folder of the vaults), SYNC (git|off), SYNC_REPO (git repo that contains VAULTS_DIR).
+CONFIG="${CSB_CONFIG:-$HOME/.claude-second-brain/config}"
+[ -f "$CONFIG" ] || exit 0
+eval "$(tr -d '\r' < "$CONFIG")"  # tolerate a config saved with CRLF
+[ "$SYNC" = "git" ] || exit 0
+REPO="${SYNC_REPO:-$VAULTS_DIR}"
+[ -n "$REPO" ] && [ -n "$VAULTS_DIR" ] && [ -d "$REPO/.git" ] || exit 0
+GD="$REPO/.git"
+MARK="$GD/.sync-failed"
+WARN="second-brain sync failed: resolve $REPO by hand (git status), then delete $MARK (a clean sync also clears it)."
+# A hook has no one to answer a password, passphrase or editor prompt.
+export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND='ssh -o BatchMode=yes' GIT_EDITOR=true
+g() { git -C "$REPO" "$@"; }
+
+# One sync at a time across sessions; a lock older than 2 minutes is from a killed run.
+LOCK="$GD/brain-sync.lock"
+now=$(date +%s)
+if ! (set -C; echo "$now" > "$LOCK") 2>/dev/null; then
+  held=$(cat "$LOCK" 2>/dev/null)
+  if [ -z "$held" ]; then sleep 1; held=$(cat "$LOCK" 2>/dev/null); fi  # the holder may not have written yet
+  (( now - ${held:-0} < 120 )) && exit 0
+  echo "$now" > "$LOCK"
+fi
+trap 'rm -f "$LOCK"' EXIT
+
+# A failed sync or a rebase/merge in progress means someone is resolving by hand: leave the tree alone.
+busy() { [ -f "$MARK" ] || [ -d "$GD/rebase-merge" ] || [ -d "$GD/rebase-apply" ] || [ -f "$GD/MERGE_HEAD" ]; }
+
+case "$1" in
+  start)
+    if busy || ! g pull --ff-only -q >/dev/null 2>&1; then
+      echo "WARNING: $WARN"
+    fi
+    ;;
+  end)
+    busy && exit 0
+    g add -A -- "$VAULTS_DIR"  # only the vaults, never the rest of the repo
+    if ! g diff --cached --quiet; then
+      g commit -q -m "chore(sync): $(hostname) $(date '+%Y-%m-%d %H:%M')" >/dev/null 2>&1 || { touch "$MARK"; exit 0; }
+    fi
+    # --autostash: changes outside VAULTS_DIR stay uncommitted and must not block the rebase
+    if ! g pull --rebase --autostash -q >/dev/null 2>&1; then
+      # busy() ruled out older rebases, so any rebase in progress is the one this run started
+      if [ -d "$GD/rebase-merge" ] || [ -d "$GD/rebase-apply" ]; then g rebase --abort >/dev/null 2>&1; fi
+      touch "$MARK"
+    elif ! g push -q >/dev/null 2>&1; then
+      touch "$MARK"
+    else
+      rm -f "$MARK"
+    fi
+    ;;
+esac
+exit 0

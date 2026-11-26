@@ -1,0 +1,60 @@
+#!/bin/bash
+# SessionStart hook: inject the current project's second brain (Obsidian vault hub) as context.
+# Settings come from $CSB_CONFIG (default ~/.claude-second-brain/config): VAULTS_DIR and MAP_FILE,
+# where MAP_FILE has one `project|vault` per line. Silent no-op when no project matches.
+bash "$(dirname "$0")/brain-sync" start  # pull first so the hub below is fresh (hooks of one event run in parallel)
+CONFIG="${CSB_CONFIG:-$HOME/.claude-second-brain/config}"
+[ -f "$CONFIG" ] || exit 0
+eval "$(tr -d '\r' < "$CONFIG")"  # tolerate a config saved with CRLF
+CONF="$MAP_FILE"
+ROOT="$VAULTS_DIR"
+[ -n "$ROOT" ] && [ -f "$CONF" ] || exit 0
+dir="${CLAUDE_PROJECT_DIR:-$PWD}"
+dir="${dir//\\//}/"  # Windows passes C:\... or C:/...; normalize to forward slashes
+
+best=-1
+vault=""
+while IFS='|' read -r project name || [ -n "$project" ]; do
+  name="${name%$'\r'}"  # tolerate a map file saved with CRLF
+  [[ -z "$project" || "$project" == \#* ]] && continue
+  before="${dir%/"$project"/*}"  # path before the deepest segment equal to the project name
+  if [[ "$before" != "$dir" ]] && (( ${#before} > best )); then
+    best=${#before}
+    vault="$name"
+  fi
+done < "$CONF"
+[ -n "$vault" ] || exit 0
+
+V="$ROOT/$vault"
+[ -f "$V/Inicio.md" ] || exit 0
+
+echo "## Second brain: $vault"
+echo "Obsidian vault: $V"
+echo "Its hub note is below. Read notes it links (Decisiones/, Recursos/) when relevant to the task. Offer /brain-save when durable knowledge comes up."
+echo
+LIMIT=8000
+head -c "$LIMIT" "$V/Inicio.md"
+size=$(( $(wc -c < "$V/Inicio.md") ))
+if (( size > LIMIT )); then
+  echo
+  echo "WARNING: the hub is $size bytes and was cut at $LIMIT. Read the rest of Inicio.md, and trim the hub per /brain-save (move history to Recursos/Bitácora.md)."
+fi
+
+# Next work from a grouped board (/tareas with Tareas/Grupos.md): tasks not blocked, by group priority.
+B="$V/Tareas/Tablero.md"
+if [ -f "$B" ]; then
+  next=$(awk -F'|' '
+    /^## [0-9]+\. / { group = substr($0, 4); next }
+    /^## / { group = "" }
+    group != "" && /^\| \[\[T-/ {
+      name = $2; gsub(/\[\[|\]\]|^ +| +$/, "", name)
+      state = $3; gsub(/ /, "", state)
+      if (state != "bloqueada") printf "- [%s] %s (%s)\n", group, name, state
+    }' "$B" | head -8)
+  if [ -n "$next" ]; then
+    echo
+    echo "## Next on the task board (by group priority; /tareas to dispatch or take one)"
+    echo "$next"
+  fi
+fi
+exit 0
